@@ -6,7 +6,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 agepq finds what in a repository is still encrypted with pre-quantum (legacy) age keys and helps migrate it. Context: age v1.4.0 warns on legacy keys and future versions will refuse to encrypt to them; tools that embed age as a library (sops, sops-nix, chezmoi) print no warning.
 
-Current state: no code yet. The repo holds `README.md` and `docs/research.md`. Read `docs/research.md` before any design or implementation work: it records the ecosystem facts (with sources) and the scope decisions from the plan review, and those decisions are binding unless explicitly revisited.
+Read `docs/research.md` before any design or implementation work: it records the ecosystem facts (with sources) and the scope decisions from the plan review, and those decisions are binding unless explicitly revisited.
 
 ## Planned scope
 
@@ -37,4 +37,22 @@ Note that `age1pq1...` also starts with `age1`: match the post-quantum prefixes 
 
 ## Commands
 
-No build, lint or test tooling exists yet. When the Go module is created, add the commands here.
+```sh
+go build ./cmd/agepq
+go vet ./... && go vet -tags integration ./...
+go test ./...                                     # unit tests (use a fake age-inspect shell script)
+go test ./internal/sopsyaml -run TestAnalyze/key_groups
+AGEPQ_AGE_INSPECT=/path/to/age-inspect go test -tags integration ./cmd/agepq
+```
+
+The integration test runs a real `age-inspect` (age >= 1.4) on `cmd/agepq/testdata/real`: ciphertext made by age v1.4.0 and sops v3.13.3 with throwaway keys whose identities were never kept. Homebrew ships age 1.3.x without `age-inspect`; build it with `GOBIN=<dir> go install filippo.io/age/cmd/...@v1.4.0` (a `go install` at a tagged version stamps the version that `ageinspect` checks; a local build reports `(devel)` and is refused). age >= 1.4 refuses to encrypt one file to classic and post-quantum recipients together, so a mixed `.age` fixture cannot be produced with the current CLI; sops mixes them freely (one envelope per recipient).
+
+## Architecture
+
+`cmd/agepq` (flags, exit code) -> `internal/scan` (walk, dispatch by extension, one `FileResult` per candidate) -> `internal/sopsyaml` (first YAML document's top-level `sops` block, inspects each `age[].enc`) and `internal/ageinspect` (runs the binary) -> `internal/envelope` (`Assess`: headers to status) -> `internal/report` (text/JSON, counts, exit code).
+
+- `envelope.Inspector` is the seam between scanning and `age-inspect`; tests fake it. When `age-inspect` is unusable the CLI keeps scanning with a failing inspector, so every envelope comes out `indeterminate` and the exit code is 2.
+- The yes/no/unknown verdict always comes from `age-inspect`. `envelope` keeps a copy of age's post-quantum stanza table only to tell `mixed` from `legacy` in a header judged "no"; keep it in sync with `internal/inspect/inspect.go` of the age release in use.
+- File statuses: the four envelope statuses plus `unassessed` (out of scope: key groups, Shamir, non-age backends) and `skipped` (symlink, oversized, unreadable). Exposure is `unknown` on every assessed file. Exit code: findings (legacy/mixed) win over incompleteness.
+- YAML candidates that are not sops files (no top-level `sops` mapping with `mac` or `lastmodified`) are dropped silently; one that fails to parse is reported only if it has a top-level `sops:` line, so Helm templates do not make every scan incomplete.
+- Text output quotes any untrusted value (path, reason, stanza type) with non-printable characters.
