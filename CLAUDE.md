@@ -10,7 +10,7 @@ agepq finds what in a repository is still encrypted with pre-quantum (legacy) ag
 
 Two parallel tracks:
 
-- **A. Migration guide** (`docs/guide/index.html`, served by GitHub Pages) for sops, sops-nix and agenix: per-host post-quantum identities instead of SSH host keys, `sops rotate` instead of `sops updatekeys` alone, when to rotate the underlying secrets, verification with `age-inspect` and `AGE_PQC_REQUIRED=YES`.
+- **A. Migration guide** (`docs/index.html`, a single self-contained page served by GitHub Pages from `docs/`) for sops, sops-nix and agenix: per-host post-quantum identities instead of SSH host keys, `sops rotate` instead of `sops updatekeys` alone, when to rotate the underlying secrets, verification with `age-inspect` and `AGE_PQC_REQUIRED=YES`.
 - **B. `agepq scan`** (Go, read-only): `.age` files in the working tree plus sops YAML files whose only key backend is age. Files with key groups or mixed backends are reported as `unassessed`. Human-readable and `--json` output.
 
 Explicitly deferred: git history scanning, `doctor`, sops formats other than YAML, `secrets.nix` parsing, pre-commit hook, GitHub Action, Homebrew tap, `migrate`. Do not pull these in without discussing scope first.
