@@ -11,5 +11,6 @@ First release.
 - Text and `--json` output; counts only by default in CI.
 - Exit status: `0` all post-quantum, `1` legacy or mixed found, `2` scan
   incomplete or error.
+- `agepq version` (or `--version`) prints the release version.
 - Requires `age-inspect` from age v1.4.0 or later.
 - [Migration guide](https://albz.it/agepq/) for sops, sops-nix and agenix.
