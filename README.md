@@ -70,4 +70,4 @@ design decisions behind the scope.
 
 ## License
 
-To be decided.
+BSD 3-Clause, see [LICENSE](LICENSE).
