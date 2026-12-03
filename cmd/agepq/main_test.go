@@ -170,6 +170,26 @@ func TestRunUsageErrors(t *testing.T) {
 	}
 }
 
+func TestRunVersion(t *testing.T) {
+	for _, args := range [][]string{{"version"}, {"--version"}} {
+		var stdout, stderr bytes.Buffer
+		if got := run(context.Background(), args, &stdout, &stderr, noEnv); got != 0 {
+			t.Errorf("run(%q) = %d, want 0", args, got)
+		}
+		// Test binaries carry no module version, so version() reports "dev".
+		if got, want := stdout.String(), "agepq dev\n"; got != want {
+			t.Errorf("run(%q) stdout = %q, want %q", args, got, want)
+		}
+		if stderr.Len() != 0 {
+			t.Errorf("run(%q) stderr = %q, want empty", args, stderr.String())
+		}
+	}
+	var stdout, stderr bytes.Buffer
+	if got := run(context.Background(), []string{"version", "extra"}, &stdout, &stderr, noEnv); got != 2 {
+		t.Errorf("run(version extra) = %d, want 2", got)
+	}
+}
+
 func TestWithin(t *testing.T) {
 	root := t.TempDir()
 	resolved, err := filepath.EvalSymlinks(root)
