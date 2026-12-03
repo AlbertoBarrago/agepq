@@ -1,0 +1,67 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: test (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        # Linux and macOS: the scanner opens files with O_NOFOLLOW|O_NONBLOCK
+        # and has unix-only FIFO tests.
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # go.mod pins the minimum supported Go; building with it catches use of
+      # newer language or library features.
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+
+      - name: gofmt
+        run: |
+          unformatted="$(gofmt -l .)"
+          if [ -n "$unformatted" ]; then
+            echo "Not gofmt-formatted:"
+            echo "$unformatted"
+            exit 1
+          fi
+
+      - name: go vet
+        run: |
+          go vet ./...
+          go vet -tags integration ./...
+
+      - name: go vet (windows)
+        if: runner.os == 'Linux'
+        run: GOOS=windows go vet ./...
+
+      - name: unit tests
+        run: go test -race ./...
+
+      # Homebrew and distro packages may lag behind; a tagged go install
+      # stamps the version that ageinspect checks. age v1.4.0 needs Go 1.25,
+      # which the go command fetches on its own.
+      - name: install age-inspect v1.4.0
+        env:
+          GOTOOLCHAIN: auto
+        run: GOBIN="$RUNNER_TEMP/age" go install filippo.io/age/cmd/age-inspect@v1.4.0
+
+      - name: integration test
+        run: AGEPQ_AGE_INSPECT="$RUNNER_TEMP/age/age-inspect" go test -count=1 -tags integration ./cmd/agepq
