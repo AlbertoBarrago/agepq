@@ -7,6 +7,7 @@
 package report
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -14,6 +15,7 @@ import (
 	"strings"
 	"text/tabwriter"
 	"unicode"
+	"unicode/utf16"
 	"unicode/utf8"
 
 	"github.com/AlbertoBarrago/agepq/internal/scan"
@@ -144,12 +146,44 @@ func WriteJSON(w io.Writer, results []scan.FileResult, walkErr error, opts Optio
 	if !opts.CountsOnly {
 		doc.Files = results
 	}
-	enc := json.NewEncoder(w)
+	var buf bytes.Buffer
+	enc := json.NewEncoder(&buf)
 	enc.SetIndent("", "  ")
-	return enc.Encode(doc)
+	if err := enc.Encode(doc); err != nil {
+		return err
+	}
+	_, err := w.Write(escapeInvisible(buf.Bytes()))
+	return err
 }
 
-// escape quotes s when it holds anything that is not a printable character.
+// escapeInvisible rewrites non-printable non-ASCII characters (bidi
+// overrides such as U+202E, zero-width characters) as \uXXXX escapes, so a
+// JSON report shown in a terminal cannot be visually reordered. They can only
+// occur inside JSON strings, where the escape decodes to the same value;
+// encoding/json already escapes ASCII control characters.
+func escapeInvisible(b []byte) []byte {
+	var out bytes.Buffer
+	for len(b) > 0 {
+		r, size := utf8.DecodeRune(b)
+		if r >= utf8.RuneSelf && !unicode.IsPrint(r) {
+			if r > 0xFFFF {
+				hi, lo := utf16.EncodeRune(r)
+				fmt.Fprintf(&out, "\\u%04x\\u%04x", hi, lo)
+			} else {
+				fmt.Fprintf(&out, "\\u%04x", r)
+			}
+		} else {
+			out.Write(b[:size])
+		}
+		b = b[size:]
+	}
+	return out.Bytes()
+}
+
+// Escape quotes s when it holds anything that is not a printable character.
+// Use it for any untrusted text bound for a terminal.
+func Escape(s string) string { return escape(s) }
+
 func escape(s string) string {
 	if !utf8.ValidString(s) {
 		return strconv.Quote(s)

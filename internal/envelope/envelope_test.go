@@ -8,6 +8,7 @@ func TestAssess(t *testing.T) {
 	mixedHeader := Header{Postquantum: VerdictNo, StanzaTypes: []string{"X25519", "mlkem768x25519"}}
 	unknown := Header{Postquantum: VerdictUnknown, StanzaTypes: []string{"some-plugin"}}
 	garbage := Header{Postquantum: "maybe", StanzaTypes: []string{"X25519"}}
+	unknownWithPQ := Header{Postquantum: VerdictUnknown, StanzaTypes: []string{"mlkem768x25519", "some-plugin"}}
 	grease := Header{Postquantum: VerdictNo, StanzaTypes: []string{"ssh-ed25519", "abc-grease"}}
 
 	tests := []struct {
@@ -25,6 +26,8 @@ func TestAssess(t *testing.T) {
 		{"unknown with classic is still legacy", []Header{unknown, classic}, Legacy},
 		{"unexpected verdict is unknown", []Header{garbage}, Indeterminate},
 		{"grease stanza is not post-quantum", []Header{grease}, Legacy},
+		{"pq stanza in an unknown header with classic elsewhere", []Header{unknownWithPQ, classic}, Mixed},
+		{"pq stanza in an unknown header alone", []Header{unknownWithPQ}, Indeterminate},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

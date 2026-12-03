@@ -136,3 +136,38 @@ func TestRunMissingRoot(t *testing.T) {
 		t.Fatal("Run() on a missing root returned no error")
 	}
 }
+
+func TestRunPartialSopsFailures(t *testing.T) {
+	root := t.TempDir()
+	write(t, root, "legacy.yaml", "sops:\n    age:\n        - enc: garbage\n        - enc: CLASSIC\n    mac: x\n")
+	write(t, root, "pq.yaml", "sops:\n    age:\n        - enc: PQ\n        - enc: garbage\n    mac: x\n")
+	got, err := Run(context.Background(), root, fakeInspector{}, Options{MaxSize: 1000})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]Status{"legacy.yaml": Legacy, "pq.yaml": Indeterminate}
+	for _, r := range got {
+		if r.Status != want[r.Path] {
+			t.Errorf("%s: status %q, want %q", r.Path, r.Status, want[r.Path])
+		}
+		if !strings.Contains(r.Reason, "failed to read header") {
+			t.Errorf("%s: reason %q does not report the unreadable entry", r.Path, r.Reason)
+		}
+	}
+}
+
+func TestRunFollowsSymlinkedRoot(t *testing.T) {
+	target := t.TempDir()
+	write(t, target, "secrets/old.age", "CLASSIC")
+	link := filepath.Join(t.TempDir(), "linked")
+	if err := os.Symlink(target, link); err != nil {
+		t.Fatal(err)
+	}
+	got, err := Run(context.Background(), link, fakeInspector{}, Options{MaxSize: 1000})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || got[0].Path != "secrets/old.age" || got[0].Status != Legacy {
+		t.Fatalf("got %+v, want the legacy file behind the symlinked root", got)
+	}
+}

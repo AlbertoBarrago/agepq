@@ -16,6 +16,7 @@ import (
 	"fmt"
 	"io"
 	"os/exec"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -46,18 +47,28 @@ type Tool struct {
 	version string
 }
 
-// New resolves age-inspect (path, or PATH when path is empty), checks that it
-// is at least v1.4, and returns a Tool that runs each inspection under
-// timeout.
-func New(ctx context.Context, path string, timeout time.Duration) (*Tool, error) {
+// Locate resolves age-inspect (path, or PATH when path is empty) to an
+// absolute path with symlinks evaluated, without running it. Callers decide
+// whether the result is trustworthy before passing it to New.
+func Locate(path string) (string, error) {
 	if path == "" {
 		path = "age-inspect"
 	}
-	resolved, err := exec.LookPath(path)
+	found, err := exec.LookPath(path)
 	if err != nil {
-		return nil, fmt.Errorf("age-inspect not found (install age >= 1.4 or pass --age-inspect): %w", err)
+		return "", fmt.Errorf("age-inspect not found (install age >= 1.4 or pass --age-inspect): %w", err)
 	}
-	return newTool(ctx, []string{resolved}, timeout)
+	abs, err := filepath.Abs(found)
+	if err != nil {
+		return "", err
+	}
+	return filepath.EvalSymlinks(abs)
+}
+
+// New checks that the age-inspect at path, as returned by Locate, is at least
+// v1.4, and returns a Tool that runs each inspection under timeout.
+func New(ctx context.Context, path string, timeout time.Duration) (*Tool, error) {
+	return newTool(ctx, []string{path}, timeout)
 }
 
 // newTool builds a Tool from an argv prefix. Tests use it to point at a fake.

@@ -133,3 +133,54 @@ func TestRunUsageErrors(t *testing.T) {
 		}
 	}
 }
+
+func TestWithin(t *testing.T) {
+	root := t.TempDir()
+	resolved, err := filepath.EvalSymlinks(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for path, want := range map[string]bool{
+		filepath.Join(resolved, "bin", "age-inspect"): true,
+		resolved: true,
+		filepath.Join(filepath.Dir(resolved), "other", "age-inspect"): false,
+		filepath.Join(resolved+"-sibling", "age-inspect"):             false,
+	} {
+		if got := within(root, path); got != want {
+			t.Errorf("within(%q, %q) = %v, want %v", root, path, got, want)
+		}
+	}
+}
+
+func TestRunRefusesAgeInspectFromScannedTree(t *testing.T) {
+	root := tree(t, map[string]string{"a.age": "OLD"})
+	marker := filepath.Join(t.TempDir(), "ran")
+	planted := filepath.Join(root, "bin", "age-inspect")
+	if err := os.MkdirAll(filepath.Dir(planted), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(planted, []byte("#!/bin/sh\ntouch '"+marker+"'\necho v1.4.0\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", filepath.Dir(planted))
+
+	var stdout, stderr bytes.Buffer
+	if got := run(context.Background(), []string{"scan", root}, &stdout, &stderr, noEnv); got != 2 {
+		t.Errorf("exit = %d, want 2", got)
+	}
+	if !strings.Contains(stderr.String(), "inside the scanned tree") {
+		t.Errorf("stderr does not explain the refusal:\n%s", stderr.String())
+	}
+	if _, err := os.Stat(marker); err == nil {
+		t.Error("the planted age-inspect was executed")
+	}
+}
+
+func TestRunEscapesErrorsOnStderr(t *testing.T) {
+	missing := filepath.Join(t.TempDir(), "evil\x1b[2J")
+	var stdout, stderr bytes.Buffer
+	run(context.Background(), []string{"scan", "--age-inspect", fakeAgeInspect(t), missing}, &stdout, &stderr, noEnv)
+	if strings.Contains(stderr.String(), "\x1b") || !strings.Contains(stderr.String(), `\x1b[2J`) {
+		t.Errorf("stderr not escaped: %q", stderr.String())
+	}
+}

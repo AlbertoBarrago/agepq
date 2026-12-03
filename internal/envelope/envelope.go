@@ -49,9 +49,9 @@ type Inspector interface {
 }
 
 // postquantumStanzas mirrors postquantumStanzas in filippo.io/age v1.4.0
-// internal/inspect/inspect.go. It is used only to tell Mixed from Legacy
-// inside a header that age-inspect already judged "no": the yes/no/unknown
-// verdict itself always comes from age-inspect.
+// internal/inspect/inspect.go. It is used only to tell Mixed from Legacy in
+// headers that age-inspect did not judge "yes": the yes/no/unknown verdict
+// itself always comes from age-inspect.
 var postquantumStanzas = map[string]bool{
 	"mlkem768x25519":              true,
 	"scrypt":                      true,
@@ -81,14 +81,13 @@ func Assess(headers []Header) Status {
 			pq++
 		case VerdictNo:
 			classic++
-			for _, t := range h.StanzaTypes {
-				if postquantumStanzas[t] {
-					pq++
-				}
-			}
+			pq += knownPostquantum(h.StanzaTypes)
 		default:
-			// VerdictUnknown, or a value this version does not know.
+			// VerdictUnknown, or a value this version does not know. Known
+			// post-quantum stanzas in it still make a classic wrapper
+			// elsewhere in the file Mixed rather than Legacy.
 			unknown++
+			pq += knownPostquantum(h.StanzaTypes)
 		}
 	}
 	switch {
@@ -101,4 +100,14 @@ func Assess(headers []Header) Status {
 	default:
 		return PostQuantum
 	}
+}
+
+func knownPostquantum(stanzaTypes []string) int {
+	n := 0
+	for _, t := range stanzaTypes {
+		if postquantumStanzas[t] {
+			n++
+		}
+	}
+	return n
 }

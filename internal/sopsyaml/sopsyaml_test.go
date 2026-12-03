@@ -51,6 +51,7 @@ func TestAnalyze(t *testing.T) {
 		wantUnassessed string
 		wantStatus     envelope.Status
 		wantErr        string
+		wantFailures   []string
 	}{
 		{
 			name:       "flat age list",
@@ -109,22 +110,84 @@ func TestAnalyze(t *testing.T) {
 			wantUnassessed: "no age recipients",
 		},
 		{
-			name:     "missing enc",
-			yaml:     "sops:\n    age:\n        - recipient: age1x\n    mac: x\n",
-			wantSops: true,
-			wantErr:  "no enc field",
+			name:         "missing enc",
+			yaml:         "sops:\n    age:\n        - recipient: age1x\n    mac: x\n",
+			wantSops:     true,
+			wantFailures: []string{"age entry 1: no enc field"},
 		},
 		{
-			name:     "inspector failure",
-			yaml:     "sops:\n    age:\n        - recipient: age1x\n          enc: BROKEN\n    mac: x\n",
-			wantSops: true,
-			wantErr:  "age entry 1: bad envelope",
+			name:         "inspector failure",
+			yaml:         "sops:\n    age:\n        - recipient: age1x\n          enc: BROKEN\n    mac: x\n",
+			wantSops:     true,
+			wantFailures: []string{"age entry 1: bad envelope"},
 		},
 		{
 			name:     "age is not a list",
 			yaml:     "sops:\n    age: nope\n    mac: x\n",
 			wantSops: true,
 			wantErr:  "unexpected sops metadata layout",
+		},
+		{
+			name:         "a broken entry does not hide a legacy one",
+			yaml:         "sops:\n    age:\n        - enc: CLASSIC\n        - enc: BROKEN\n    mac: x\n",
+			wantSops:     true,
+			wantStatus:   envelope.Legacy,
+			wantFailures: []string{"age entry 2: bad envelope"},
+		},
+		{
+			name:         "entries after a broken one are still inspected",
+			yaml:         "sops:\n    age:\n        - enc: BROKEN\n        - enc: PQ\n    mac: x\n",
+			wantSops:     true,
+			wantStatus:   envelope.PostQuantum,
+			wantFailures: []string{"age entry 1: bad envelope"},
+		},
+		{
+			name:           "backend names match case-insensitively, like sops",
+			yaml:           "sops:\n    PGP:\n        - fp: ABCD\n          enc: x\n    age:\n        - enc: PQ\n    mac: x\n",
+			wantSops:       true,
+			wantUnassessed: "other than age",
+		},
+		{
+			name:           "case folding beyond ASCII lowercase, like strings.EqualFold",
+			yaml:           "sops:\n    \u212Ams:\n        - arn: x\n          enc: x\n    age:\n        - enc: PQ\n    mac: x\n",
+			wantSops:       true,
+			wantUnassessed: "other than age",
+		},
+		{
+			name:       "age and enc keys in another case",
+			yaml:       "sops:\n    Age:\n        - ENC: CLASSIC\n    MAC: x\n",
+			wantSops:   true,
+			wantStatus: envelope.Legacy,
+		},
+		{
+			name:     "two keys for one field are ambiguous",
+			yaml:     "sops:\n    pgp: []\n    Pgp:\n        - enc: x\n    mac: x\n",
+			wantSops: true,
+			wantErr:  "ambiguous sops metadata",
+		},
+		{
+			name:       "aliased metadata block, resolved like sops does",
+			yaml:       "meta: &m\n    age:\n        - enc: CLASSIC\n    mac: x\nsops: *m\n",
+			wantSops:   true,
+			wantStatus: envelope.Legacy,
+		},
+		{
+			name:       "aliased age entry",
+			yaml:       "e: &e\n    enc: CLASSIC\nsops:\n    age:\n        - *e\n    mac: x\n",
+			wantSops:   true,
+			wantStatus: envelope.Legacy,
+		},
+		{
+			name:     "unparseable sops file with a quoted key",
+			yaml:     "\"sops\":\n  age: [\n",
+			wantSops: true,
+			wantErr:  "cannot parse YAML",
+		},
+		{
+			name:       "shamir threshold zero as a string",
+			yaml:       "sops:\n    shamir_threshold: \"0\"\n    age:\n        - enc: PQ\n    mac: x\n",
+			wantSops:   true,
+			wantStatus: envelope.PostQuantum,
 		},
 		{
 			name:       "metadata in a later document is ignored, like sops does",
@@ -148,6 +211,9 @@ func TestAnalyze(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			if strings.Join(got.Failures, "|") != strings.Join(tt.wantFailures, "|") {
+				t.Fatalf("Failures = %q, want %q", got.Failures, tt.wantFailures)
+			}
 			if !strings.Contains(got.Unassessed, tt.wantUnassessed) || (tt.wantUnassessed == "" && got.Unassessed != "") {
 				t.Fatalf("Unassessed = %q, want %q", got.Unassessed, tt.wantUnassessed)
 			}
@@ -168,5 +234,22 @@ func TestAnalyzeDoesNotInspectUnassessedFiles(t *testing.T) {
 	}
 	if insp.calls != 0 {
 		t.Errorf("inspector called %d times for an unassessed file", insp.calls)
+	}
+}
+
+func TestAnalyzeBoundsAgeEntries(t *testing.T) {
+	var b strings.Builder
+	b.WriteString("e: &e\n    enc: PQ\nsops:\n    age:\n")
+	for i := 0; i < maxAgeEntries+1; i++ {
+		b.WriteString("        - *e\n")
+	}
+	b.WriteString("    mac: x\n")
+	insp := &fakeInspector{}
+	got, err := Analyze(context.Background(), []byte(b.String()), insp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(got.Unassessed, "more than") || insp.calls != 0 {
+		t.Fatalf("Unassessed = %q after %d inspections, want unassessed without inspecting", got.Unassessed, insp.calls)
 	}
 }

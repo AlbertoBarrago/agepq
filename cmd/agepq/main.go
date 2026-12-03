@@ -8,6 +8,8 @@ import (
 	"io"
 	"os"
 	"os/signal"
+	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/AlbertoBarrago/agepq/internal/ageinspect"
@@ -85,11 +87,11 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, getenv fu
 	}
 
 	var insp envelope.Inspector
-	tool, err := ageinspect.New(ctx, *inspectPath, *timeout)
+	tool, err := trustedTool(ctx, *inspectPath, root, *timeout)
 	if err != nil {
 		// Keep scanning: every age envelope will be reported as
 		// indeterminate with this reason, and the exit code will say so.
-		fmt.Fprintf(stderr, "agepq: warning: %v\n", err)
+		fmt.Fprintf(stderr, "agepq: warning: %s\n", report.Escape(err.Error()))
 		insp = unavailable{err}
 	} else {
 		insp = tool
@@ -97,7 +99,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, getenv fu
 
 	results, err := scan.Run(ctx, root, insp, scan.Options{MaxSize: *maxSize})
 	if err != nil && results == nil {
-		fmt.Fprintf(stderr, "agepq: %v\n", err)
+		fmt.Fprintf(stderr, "agepq: %s\n", report.Escape(err.Error()))
 		return report.ExitIncomplete
 	}
 
@@ -107,10 +109,40 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, getenv fu
 		write = report.WriteJSON
 	}
 	if werr := write(stdout, results, err, opts); werr != nil {
-		fmt.Fprintf(stderr, "agepq: %v\n", werr)
+		fmt.Fprintf(stderr, "agepq: %s\n", report.Escape(werr.Error()))
 		return report.ExitIncomplete
 	}
 	return report.Summarize(results).ExitCode(err)
+}
+
+// trustedTool locates and checks age-inspect. When it comes from PATH rather
+// than --age-inspect, it must not live inside the tree being scanned: a PATH
+// entry such as a direnv-managed ./bin would otherwise let the scanned
+// repository run its own "age-inspect". An explicit --age-inspect is trusted
+// as given.
+func trustedTool(ctx context.Context, explicit, root string, timeout time.Duration) (*ageinspect.Tool, error) {
+	path, err := ageinspect.Locate(explicit)
+	if err != nil {
+		return nil, err
+	}
+	if explicit == "" && within(root, path) {
+		return nil, fmt.Errorf("refusing the age-inspect found in PATH at %s: it is inside the scanned tree; pass a trusted --age-inspect", path)
+	}
+	return ageinspect.New(ctx, path, timeout)
+}
+
+// within reports whether path (already absolute, symlinks evaluated) lies
+// inside root.
+func within(root, path string) bool {
+	abs, err := filepath.Abs(root)
+	if err != nil {
+		return false
+	}
+	if resolved, err := filepath.EvalSymlinks(abs); err == nil {
+		abs = resolved
+	}
+	rel, err := filepath.Rel(abs, path)
+	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
 }
 
 // countsOnly resolves --detail. In auto mode, CI logs get counts only: file

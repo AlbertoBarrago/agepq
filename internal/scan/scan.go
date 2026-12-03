@@ -74,6 +74,13 @@ type Options struct {
 // only when root itself cannot be scanned; problems with single files are
 // reported as results.
 func Run(ctx context.Context, root string, insp envelope.Inspector, opts Options) ([]FileResult, error) {
+	// The root the user names is followed when it is a symlink (like find -H):
+	// WalkDir would otherwise visit only the link itself and find nothing.
+	// Symlinks below the root are never followed.
+	root, err := filepath.EvalSymlinks(root)
+	if err != nil {
+		return nil, err
+	}
 	info, err := os.Stat(root)
 	if err != nil {
 		return nil, err
@@ -159,7 +166,10 @@ func (s *scanner) file(ctx context.Context, path, rel string, kind Kind, d fs.Di
 	if !d.Type().IsRegular() {
 		return skip("not a regular file")
 	}
-	f, err := os.Open(path)
+	// The entry may have been swapped for a symlink or a FIFO since the walk
+	// listed it: openNoFollow refuses symlinks and does not block on FIFOs,
+	// and the opened descriptor is checked again.
+	f, err := openNoFollow(path)
 	if err != nil {
 		return skip("cannot open: " + err.Error())
 	}
@@ -168,13 +178,19 @@ func (s *scanner) file(ctx context.Context, path, rel string, kind Kind, d fs.Di
 	if err != nil {
 		return skip("cannot stat: " + err.Error())
 	}
+	if !info.Mode().IsRegular() {
+		return skip("not a regular file")
+	}
 	if info.Size() > s.opts.MaxSize {
 		return skip(fmt.Sprintf("larger than %d bytes", s.opts.MaxSize))
 	}
 	// The file may grow after Stat: never read past the limit.
 	limited := io.LimitReader(f, s.opts.MaxSize)
 
-	var headers []envelope.Header
+	var (
+		headers  []envelope.Header
+		failures []string
+	)
 	switch kind {
 	case KindAge:
 		h, err := s.insp.Inspect(ctx, limited)
@@ -200,13 +216,21 @@ func (s *scanner) file(ctx context.Context, path, rel string, kind Kind, d fs.Di
 			r.Status, r.Reason = Unassessed, a.Unassessed
 			return r, true
 		}
-		headers = a.Headers
+		headers, failures = a.Headers, a.Failures
 	}
 
 	r.Status = Status(envelope.Assess(headers))
 	r.Exposure = ExposureUnknown
 	r.StanzaTypes = stanzaTypes(headers)
-	if r.Status == Indeterminate {
+	switch {
+	case len(failures) > 0:
+		// A confirmed legacy wrapper stays a finding even when other
+		// wrappers could not be read; anything less becomes indeterminate.
+		if r.Status == PostQuantum {
+			r.Status = Indeterminate
+		}
+		r.Reason = strings.Join(failures, "; ")
+	case r.Status == Indeterminate:
 		r.Reason = "age-inspect cannot tell whether every recipient type is post-quantum"
 	}
 	return r, true

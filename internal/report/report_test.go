@@ -115,3 +115,30 @@ func TestWriteJSON(t *testing.T) {
 		}
 	}
 }
+
+func TestWriteJSONEscapesInvisibleCharacters(t *testing.T) {
+	path := "a\u202egpj.age\u200b\U000E0041"
+	results := []scan.FileResult{{Path: path, Kind: scan.KindAge, Status: scan.Legacy}}
+	var buf bytes.Buffer
+	if err := WriteJSON(&buf, results, nil, Options{}); err != nil {
+		t.Fatal(err)
+	}
+	out := buf.String()
+	if strings.ContainsAny(out, "\u202e\u200b\U000E0041") {
+		t.Fatalf("raw invisible characters in JSON: %q", out)
+	}
+	for _, want := range []string{`\u202e`, `\u200b`, `\udb40\udc41`} {
+		if !strings.Contains(out, want) {
+			t.Errorf("JSON missing %s: %s", want, out)
+		}
+	}
+	var doc struct {
+		Files []scan.FileResult `json:"files"`
+	}
+	if err := json.Unmarshal(buf.Bytes(), &doc); err != nil {
+		t.Fatal(err)
+	}
+	if len(doc.Files) != 1 || doc.Files[0].Path != path {
+		t.Fatalf("decoded path %q, want %q", doc.Files[0].Path, path)
+	}
+}

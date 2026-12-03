@@ -47,9 +47,22 @@ func TestNewRefusesOldVersion(t *testing.T) {
 	}
 }
 
-func TestNewMissingBinary(t *testing.T) {
-	if _, err := New(context.Background(), filepath.Join(t.TempDir(), "nope"), time.Second); err == nil {
-		t.Fatal("New() with a missing binary returned no error")
+func TestLocate(t *testing.T) {
+	if _, err := Locate(filepath.Join(t.TempDir(), "nope")); err == nil {
+		t.Fatal("Locate() of a missing binary returned no error")
+	}
+	fake := writeFake(t, "v1.4.0", "exit 0")
+	link := filepath.Join(t.TempDir(), "age-inspect")
+	if err := os.Symlink(fake, link); err != nil {
+		t.Fatal(err)
+	}
+	got, err := Locate(link)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want, _ := filepath.EvalSymlinks(fake)
+	if got != want {
+		t.Errorf("Locate() = %q, want the symlink target %q", got, want)
 	}
 }
 
