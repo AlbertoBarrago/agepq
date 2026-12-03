@@ -9,6 +9,8 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"regexp"
+	"runtime/debug"
 	"strings"
 	"time"
 
@@ -28,6 +30,8 @@ Options:
     --json              Machine-readable output.
     --detail MODE       auto, counts or files. auto lists files, or only
                         counts when the CI environment variable is set.
+    --color MODE        auto, always or never. auto colors a terminal
+                        unless NO_COLOR or CI is set.
     --max-size BYTES    Skip files larger than this (default 33554432).
     --timeout DURATION  Time limit for each age-inspect run (default 30s).
     --age-inspect PATH  age-inspect binary to use (default: from PATH).
@@ -61,6 +65,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, getenv fu
 	fs.SetOutput(io.Discard)
 	jsonOut := fs.Bool("json", false, "")
 	detail := fs.String("detail", "auto", "")
+	colorMode := fs.String("color", "auto", "")
 	maxSize := fs.Int64("max-size", 32<<20, "")
 	timeout := fs.Duration("timeout", 30*time.Second, "")
 	inspectPath := fs.String("age-inspect", "", "")
@@ -73,6 +78,11 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, getenv fu
 		return report.ExitIncomplete
 	}
 	countsOnly, err := countsOnly(*detail, getenv)
+	if err != nil {
+		fmt.Fprintf(stderr, "agepq: %v\n", err)
+		return report.ExitIncomplete
+	}
+	color, err := useColor(*colorMode, stdout, getenv)
 	if err != nil {
 		fmt.Fprintf(stderr, "agepq: %v\n", err)
 		return report.ExitIncomplete
@@ -103,7 +113,12 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, getenv fu
 		return report.ExitIncomplete
 	}
 
-	opts := report.Options{CountsOnly: countsOnly}
+	opts := report.Options{
+		CountsOnly: countsOnly,
+		Color:      color,
+		Banner:     interactive(stdout, getenv),
+		Version:    version(),
+	}
 	write := report.WriteText
 	if *jsonOut {
 		write = report.WriteJSON
@@ -158,6 +173,65 @@ func countsOnly(detail string, getenv func(string) string) (bool, error) {
 		return ci != "" && ci != "false" && ci != "0", nil
 	}
 	return false, fmt.Errorf("--detail must be auto, counts or files, not %q", detail)
+}
+
+// interactive reports whether w is a terminal a person is watching: a
+// character device, outside CI, with a capable TERM.
+func interactive(w io.Writer, getenv func(string) string) bool {
+	f, ok := w.(*os.File)
+	if !ok {
+		return false
+	}
+	info, err := f.Stat()
+	if err != nil || info.Mode()&os.ModeCharDevice == 0 {
+		return false
+	}
+	ci := getenv("CI")
+	return (ci == "" || ci == "false" || ci == "0") && getenv("TERM") != "dumb"
+}
+
+// useColor resolves --color. auto follows https://no-color.org: any
+// non-empty NO_COLOR disables colors.
+func useColor(mode string, w io.Writer, getenv func(string) string) (bool, error) {
+	switch mode {
+	case "always":
+		return true, nil
+	case "never":
+		return false, nil
+	case "auto":
+		return interactive(w, getenv) && getenv("NO_COLOR") == "", nil
+	}
+	return false, fmt.Errorf("--color must be auto, always or never, not %q", mode)
+}
+
+// pseudoVersion matches the Go pseudo-versions stamped on untagged builds,
+// capturing the commit hash.
+var pseudoVersion = regexp.MustCompile(`^v\d+\.\d+\.\d+-(?:[0-9A-Za-z.]+\.)?\d{14}-([0-9a-f]{12})`)
+
+// version returns the module version stamped by the Go toolchain: a tag as
+// is, a pseudo-version as "dev@<short commit>" ("*" when the tree was dirty),
+// anything else as "dev".
+func version() string {
+	info, ok := debug.ReadBuildInfo()
+	if !ok {
+		return "dev"
+	}
+	return displayVersion(info.Main.Version)
+}
+
+func displayVersion(v string) string {
+	base, dirty := strings.CutSuffix(v, "+dirty")
+	if m := pseudoVersion.FindStringSubmatch(base); m != nil {
+		short := "dev@" + m[1][:7]
+		if dirty {
+			short += "*"
+		}
+		return short
+	}
+	if base == "" || base == "(devel)" || dirty {
+		return "dev"
+	}
+	return base
 }
 
 // unavailable stands in for age-inspect when it cannot be used.

@@ -26,8 +26,31 @@ Requires Go and `age-inspect` from age >= 1.4 on `PATH` (or `--age-inspect`).
 
 ```sh
 go install github.com/AlbertoBarrago/agepq/cmd/agepq@latest
-agepq scan [--json] [--detail auto|counts|files] [PATH]
+agepq scan [--json] [--detail auto|counts|files] [--color auto|always|never] [PATH]
 ```
+
+```text
+ [-- ] app/groups.yaml         sops key groups are not supported yet
+ [!! ] app/legacy.yaml         X25519
+ [!? ] app/mixed.yaml          mlkem768x25519, X25519
+ [PQ ] app/pq.yaml             mlkem768x25519
+ [!! ] secrets/ssh.age         ssh-ed25519
+
+ 5 files scanned
+ legacy        ####...... 2
+ mixed         ##........ 1
+ unassessed    ##........ 1
+ post-quantum  ##........ 1
+
+ >> Scan incomplete: 1 file could not be assessed.
+ >> Harvest now, decrypt later: legacy and mixed files open with a pre-quantum key.
+ >> Exposure unknown: if a copy ever left your control, re-encrypting is not enough
+ >> and the secrets inside must be rotated.
+ >> exit 1: pre-quantum envelopes found
+```
+
+On an interactive terminal the report also gets a banner and colors;
+`NO_COLOR`, `CI` or redirected output turn them off.
 
 Each `.age` file and each sops YAML file whose only key backend is age gets
 an envelope status: `post-quantum`, `legacy`, `mixed` (as weak as legacy) or
