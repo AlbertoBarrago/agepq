@@ -13,7 +13,7 @@ warning at all, so most affected users do not know they are affected.
 
 Early work, no release yet.
 
-- **Migration guide** (`docs/`): moving sops, sops-nix and agenix setups to
+- **[Migration guide](https://albz.it/agepq/)** ([source](docs/index.html)): moving sops, sops-nix and agenix setups to
   post-quantum age keys, including when re-encrypting is not enough and the
   underlying secrets must be rotated.
 - **`agepq scan`**: a read-only inventory of `.age` files and sops-encrypted
