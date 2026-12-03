@@ -35,8 +35,8 @@ Smoke flows (always):
 
 1. Integration test: `AGEPQ_AGE_INSPECT="$AI" go test -count=1 -tags integration ./cmd/agepq`. Expected: `ok`.
 2. Real fixtures: `"$W/agepq" scan --age-inspect "$AI" cmd/agepq/testdata/real`. Expected: exit 1; `app/mixed.yaml` mixed, `secrets/ssh.age` legacy, `app/groups.yaml` unassessed, the closing note about rotating secrets.
-3. Clean tree: copy only `cmd/agepq/testdata/real/secrets/pq.age` into `$W/clean` and scan it. Expected: exit 0, `1 file: 1 post-quantum.`
-4. Missing age-inspect (must fail): `"$W/agepq" scan --age-inspect "$W/nope" cmd/agepq/testdata/real`. Expected: exit 2, a warning on stderr, every assessed file `indeterminate`.
+3. Clean tree: copy only `cmd/agepq/testdata/real/secrets/pq.age` into `$W/clean` and scan it. Expected: exit 0, ` [PQ ] pq.age`, ` 1 file scanned` and ` >> exit 0`.
+4. Missing age-inspect (must fail): `"$W/agepq" scan --age-inspect "$W/nope" cmd/agepq/testdata/real`. Expected: exit 2, a warning on stderr, every assessed file tagged `[ ? ]` (indeterminate).
 5. Planted binary (must fail safe): in `$W/hostile`, write an executable `age-inspect` that exits 1, then from that dir run `PATH=".:/usr/bin:/bin" "$W/agepq" scan .`. Expected: exit 2 and `cannot run executable found relative to current directory`; the planted script never runs.
 6. Untrusted names: copy `secrets/legacy.age` into `$W/hostile` under a name containing `\033[31m`, scan with `--age-inspect "$AI"` piped through `cat -v`. Expected: the name printed quoted (`"evil\x1b[31m..."`), no raw escape bytes.
 7. CI output: `CI=true "$W/agepq" scan --json --age-inspect "$AI" cmd/agepq/testdata/real`. Expected: exit 1, `counts` only, no `files` and no paths.
