@@ -22,6 +22,7 @@ import (
 
 const usage = `Usage:
     agepq scan [options] [PATH]
+    agepq version
 
 Reports which age files and sops YAML files under PATH (default ".") are
 encrypted to post-quantum, legacy or mixed recipients. Nothing is decrypted.
@@ -54,6 +55,14 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, getenv fu
 		if len(args) == 0 {
 			return report.ExitIncomplete
 		}
+		return report.ExitClean
+	}
+	if args[0] == "version" || args[0] == "--version" {
+		if len(args) > 1 {
+			fmt.Fprintf(stderr, "agepq: version takes no arguments\n\n%s\n", usage)
+			return report.ExitIncomplete
+		}
+		fmt.Fprintf(stdout, "agepq %s\n", version())
 		return report.ExitClean
 	}
 	if args[0] != "scan" {

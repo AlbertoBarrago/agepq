@@ -37,6 +37,7 @@ curl -fsSLO "${BASE}/checksums.txt"
 grep " ${NAME}.tar.gz\$" checksums.txt | shasum -a 256 -c -
 tar -xzf "${NAME}.tar.gz"
 mkdir -p ~/.local/bin && install -m 755 "${NAME}/agepq" ~/.local/bin/agepq
+~/.local/bin/agepq version   # prints: agepq v0.1.0
 ```
 
 The macOS binaries are not signed: downloaded with `curl` they run as is, but
@@ -59,6 +60,7 @@ archives, or build it with
 
 ```sh
 agepq scan [--json] [--detail auto|counts|files] [--color auto|always|never] [PATH]
+agepq version
 ```
 
 ```text
