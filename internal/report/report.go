@@ -53,13 +53,14 @@ func Summarize(results []scan.FileResult) Summary {
 	return s
 }
 
-// ExitCode maps a summary to the process exit code. walkErr is set when the
-// walk itself stopped early.
-func (s Summary) ExitCode(walkErr error) int {
+// ExitCode maps a summary to the process exit code. scanErr is set when the
+// scan as a whole could not cover everything (the walk stopped early,
+// age-inspect was unusable); it may join several errors with errors.Join.
+func (s Summary) ExitCode(scanErr error) int {
 	switch {
 	case s.Findings > 0:
 		return ExitFindings
-	case s.Incomplete > 0 || walkErr != nil:
+	case s.Incomplete > 0 || scanErr != nil:
 		return ExitIncomplete
 	default:
 		return ExitClean
@@ -79,8 +80,9 @@ type Options struct {
 }
 
 // WriteText renders the human-readable report: one tagged line per file, a
-// bar per status, and a closing line with the exit code.
-func WriteText(w io.Writer, results []scan.FileResult, walkErr error, opts Options) error {
+// bar per status, and a closing line with the exit code. scanErr is as in
+// Summary.ExitCode; each joined error gets its own line.
+func WriteText(w io.Writer, results []scan.FileResult, scanErr error, opts Options) error {
 	s := Summarize(results)
 	p := painter(opts.Color)
 	var b strings.Builder
@@ -132,8 +134,8 @@ func WriteText(w io.Writer, results []scan.FileResult, walkErr error, opts Optio
 	}
 	b.WriteString("\n")
 
-	if walkErr != nil {
-		fmt.Fprintf(&b, " >> Scan stopped early: %s\n", escape(walkErr.Error()))
+	for _, e := range problems(scanErr) {
+		fmt.Fprintf(&b, " >> Scan incomplete: %s\n", escape(e.Error()))
 	}
 	if s.Incomplete > 0 {
 		fmt.Fprintf(&b, " >> Scan incomplete: %d %s could not be assessed.\n", s.Incomplete, plural(s.Incomplete, "file", "files"))
@@ -143,7 +145,7 @@ func WriteText(w io.Writer, results []scan.FileResult, walkErr error, opts Optio
 		b.WriteString(" >> Exposure unknown: if a copy ever left your control, re-encrypting is not enough\n")
 		b.WriteString(" >> and the secrets inside must be rotated.\n")
 	}
-	code := s.ExitCode(walkErr)
+	code := s.ExitCode(scanErr)
 	fmt.Fprintf(&b, " %s\n", p.paint(exitColor(code), ">> exit "+strconv.Itoa(code)+": "+exitMessage(code)))
 
 	_, err := io.WriteString(w, b.String())
@@ -181,19 +183,24 @@ type jsonReport struct {
 	Files    []scan.FileResult `json:"files,omitempty"`
 }
 
-// WriteJSON renders the machine-readable report.
-func WriteJSON(w io.Writer, results []scan.FileResult, walkErr error, opts Options) error {
+// WriteJSON renders the machine-readable report. scanErr is as in
+// Summary.ExitCode; joined errors are listed in "error", separated by "; ".
+func WriteJSON(w io.Writer, results []scan.FileResult, scanErr error, opts Options) error {
 	s := Summarize(results)
 	doc := jsonReport{
 		Version:  1,
-		Complete: s.Incomplete == 0 && walkErr == nil,
+		Complete: s.Incomplete == 0 && scanErr == nil,
 		Counts:   map[string]int{},
 	}
 	for _, st := range scan.Statuses {
 		doc.Counts[string(st)] = s.Counts[st]
 	}
-	if walkErr != nil {
-		doc.Error = walkErr.Error()
+	if scanErr != nil {
+		msgs := make([]string, 0, 2)
+		for _, e := range problems(scanErr) {
+			msgs = append(msgs, e.Error())
+		}
+		doc.Error = strings.Join(msgs, "; ")
 	}
 	if !opts.CountsOnly {
 		doc.Files = results
@@ -206,6 +213,18 @@ func WriteJSON(w io.Writer, results []scan.FileResult, walkErr error, opts Optio
 	}
 	_, err := w.Write(escapeInvisible(buf.Bytes()))
 	return err
+}
+
+// problems splits a scan-level error into the errors it joins, so each is
+// reported on its own; a plain error is returned as is.
+func problems(err error) []error {
+	if err == nil {
+		return nil
+	}
+	if joined, ok := err.(interface{ Unwrap() []error }); ok {
+		return joined.Unwrap()
+	}
+	return []error{err}
 }
 
 // escapeInvisible rewrites non-printable non-ASCII characters (bidi
