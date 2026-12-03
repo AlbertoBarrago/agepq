@@ -13,7 +13,6 @@ import (
 	"io"
 	"strconv"
 	"strings"
-	"text/tabwriter"
 	"unicode"
 	"unicode/utf16"
 	"unicode/utf8"
@@ -72,14 +71,39 @@ type Options struct {
 	// CountsOnly omits per-file lines. File paths reveal where secrets live,
 	// so CI logs default to counts only.
 	CountsOnly bool
+	// Color enables ANSI colors in text output.
+	Color bool
+	// Banner prints the ASCII banner, with Version, before text output.
+	Banner  bool
+	Version string
 }
 
-// WriteText renders a human-readable report.
+// WriteText renders the human-readable report: one tagged line per file, a
+// bar per status, and a closing line with the exit code.
 func WriteText(w io.Writer, results []scan.FileResult, walkErr error, opts Options) error {
 	s := Summarize(results)
+	p := painter(opts.Color)
+	var b strings.Builder
+
+	if opts.Banner {
+		for i, line := range banner {
+			if i == len(banner)-1 {
+				line += "  " + p.paint(ansiDim, "scan "+escape(opts.Version))
+			}
+			b.WriteString(p.paint(ansiCyan, line) + "\n")
+		}
+		b.WriteString("\n")
+	}
+
 	if !opts.CountsOnly && len(results) > 0 {
-		tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
-		for _, r := range results {
+		paths := make([]string, len(results))
+		width := 0
+		for i, r := range results {
+			paths[i] = escape(r.Path)
+			width = max(width, utf8.RuneCountInString(paths[i]))
+		}
+		for i, r := range results {
+			st := statusStyles[r.Status]
 			detail := strings.Join(escapeAll(r.StanzaTypes), ", ")
 			if r.Reason != "" {
 				if detail != "" {
@@ -87,37 +111,65 @@ func WriteText(w io.Writer, results []scan.FileResult, walkErr error, opts Optio
 				}
 				detail += escape(r.Reason)
 			}
-			fmt.Fprintf(tw, "%s\t%s\t%s\n", r.Status, escape(r.Path), detail)
+			pad := strings.Repeat(" ", width-utf8.RuneCountInString(paths[i]))
+			fmt.Fprintf(&b, " %s %s%s  %s\n", p.paint(st.color, st.tag), paths[i], pad, p.paint(ansiDim, detail))
 		}
-		if err := tw.Flush(); err != nil {
-			return err
-		}
-		fmt.Fprintln(w)
+		b.WriteString("\n")
 	}
 
 	if s.Total == 0 {
-		fmt.Fprintln(w, "No age or sops YAML files found.")
+		b.WriteString(" No age or sops YAML files found.\n")
 	} else {
-		var parts []string
+		fmt.Fprintf(&b, " %d %s scanned\n", s.Total, plural(s.Total, "file", "files"))
 		for _, st := range scan.Statuses {
-			if n := s.Counts[st]; n > 0 {
-				parts = append(parts, fmt.Sprintf("%d %s", n, st))
+			n := s.Counts[st]
+			if n == 0 {
+				continue
 			}
+			color := statusStyles[st].color
+			fmt.Fprintf(&b, " %-13s %s %d\n", st, p.paint(color, bar(n, s.Total)), n)
 		}
-		fmt.Fprintf(w, "%d %s: %s.\n", s.Total, plural(s.Total, "file", "files"), strings.Join(parts, ", "))
 	}
+	b.WriteString("\n")
+
 	if walkErr != nil {
-		fmt.Fprintf(w, "Scan stopped early: %s\n", escape(walkErr.Error()))
+		fmt.Fprintf(&b, " >> Scan stopped early: %s\n", escape(walkErr.Error()))
 	}
 	if s.Incomplete > 0 {
-		fmt.Fprintf(w, "Scan incomplete: %d %s could not be assessed.\n", s.Incomplete, plural(s.Incomplete, "file", "files"))
+		fmt.Fprintf(&b, " >> Scan incomplete: %d %s could not be assessed.\n", s.Incomplete, plural(s.Incomplete, "file", "files"))
 	}
 	if s.Findings > 0 {
-		fmt.Fprintln(w, "Legacy and mixed files can be decrypted with a pre-quantum key. Exposure is unknown:")
-		fmt.Fprintln(w, "if a copy was ever public or left your control, re-encrypting is not enough and the")
-		fmt.Fprintln(w, "secrets it holds must be rotated.")
+		b.WriteString(" >> Harvest now, decrypt later: legacy and mixed files open with a pre-quantum key.\n")
+		b.WriteString(" >> Exposure unknown: if a copy ever left your control, re-encrypting is not enough\n")
+		b.WriteString(" >> and the secrets inside must be rotated.\n")
 	}
-	return nil
+	code := s.ExitCode(walkErr)
+	fmt.Fprintf(&b, " %s\n", p.paint(exitColor(code), ">> exit "+strconv.Itoa(code)+": "+exitMessage(code)))
+
+	_, err := io.WriteString(w, b.String())
+	return err
+}
+
+func exitMessage(code int) string {
+	switch code {
+	case ExitClean:
+		return "quantum-safe, as far as this scan can see"
+	case ExitFindings:
+		return "pre-quantum envelopes found"
+	default:
+		return "scan incomplete"
+	}
+}
+
+func exitColor(code int) string {
+	switch code {
+	case ExitClean:
+		return ansiBold + ansiGreen
+	case ExitFindings:
+		return ansiBold + ansiRed
+	default:
+		return ansiBold + ansiYellow
+	}
 }
 
 // jsonReport is the --json document. Version is bumped on breaking changes.

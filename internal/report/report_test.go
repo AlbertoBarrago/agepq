@@ -78,7 +78,7 @@ func TestWriteTextCountsOnlyHidesPaths(t *testing.T) {
 	if strings.Contains(out, "infra/prod") || strings.Contains(out, "big.age") {
 		t.Fatalf("counts-only output leaks paths:\n%s", out)
 	}
-	for _, want := range []string{"2 files: 1 legacy, 1 skipped.", "Scan incomplete: 1 file could not be assessed.", "rotated"} {
+	for _, want := range []string{" 2 files scanned\n", " legacy        #####..... 1\n", " skipped       #####..... 1\n", "Scan incomplete: 1 file could not be assessed.", "rotated"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("output missing %q:\n%s", want, out)
 		}
@@ -140,5 +140,90 @@ func TestWriteJSONEscapesInvisibleCharacters(t *testing.T) {
 	}
 	if len(doc.Files) != 1 || doc.Files[0].Path != path {
 		t.Fatalf("decoded path %q, want %q", doc.Files[0].Path, path)
+	}
+}
+
+func TestBar(t *testing.T) {
+	tests := []struct {
+		n, total int
+		want     string
+	}{
+		{0, 0, ".........."},
+		{0, 5, ".........."},
+		{1, 100, "#........."},
+		{1, 2, "#####....."},
+		{3, 9, "####......"},
+		{7, 7, "##########"},
+	}
+	for _, tt := range tests {
+		if got := bar(tt.n, tt.total); got != tt.want {
+			t.Errorf("bar(%d, %d) = %q, want %q", tt.n, tt.total, got, tt.want)
+		}
+	}
+}
+
+func TestWriteTextStyle(t *testing.T) {
+	results := []scan.FileResult{
+		{Path: "a.age", Status: scan.PostQuantum, StanzaTypes: []string{"mlkem768x25519"}},
+		{Path: "long/path/b.age", Status: scan.Legacy, StanzaTypes: []string{"X25519"}},
+		{Path: "c.yaml", Status: scan.Mixed},
+		{Path: "d.age", Status: scan.Indeterminate, Reason: "r"},
+		{Path: "e.yaml", Status: scan.Unassessed, Reason: "r"},
+		{Path: "f.age", Status: scan.Skipped, Reason: "r"},
+	}
+
+	var plain bytes.Buffer
+	if err := WriteText(&plain, results, nil, Options{Version: "v9"}); err != nil {
+		t.Fatal(err)
+	}
+	out := plain.String()
+	if strings.Contains(out, "\x1b") {
+		t.Errorf("uncolored output contains escape sequences:\n%s", out)
+	}
+	if strings.Contains(out, "agepq") || strings.Contains(out, "v9") {
+		t.Errorf("banner printed without Banner:\n%s", out)
+	}
+	for _, want := range []string{
+		" [PQ ] a.age            mlkem768x25519\n",
+		" [!! ] long/path/b.age  X25519\n",
+		" [!? ] c.yaml",
+		" [ ? ] d.age",
+		" [-- ] e.yaml",
+		" [>> ] f.age",
+		" >> exit 1: pre-quantum envelopes found\n",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("output missing %q:\n%s", want, out)
+		}
+	}
+
+	var fancy bytes.Buffer
+	if err := WriteText(&fancy, results, nil, Options{Color: true, Banner: true, Version: "v9"}); err != nil {
+		t.Fatal(err)
+	}
+	out = fancy.String()
+	for _, want := range []string{"scan v9", ansiBold + ansiRed + "[!! ]" + ansiReset, `\__,_|`} {
+		if !strings.Contains(out, want) {
+			t.Errorf("styled output missing %q:\n%s", want, out)
+		}
+	}
+}
+
+func TestWriteTextColorKeepsEscaping(t *testing.T) {
+	results := []scan.FileResult{{Path: "evil\x1b]0;pwned\x07.age", Status: scan.Legacy}}
+	var buf bytes.Buffer
+	if err := WriteText(&buf, results, nil, Options{Color: true, Banner: true, Version: "v\x1b[2J"}); err != nil {
+		t.Fatal(err)
+	}
+	out := buf.String()
+	if !strings.Contains(out, `"evil\x1b]0;pwned\a.age"`) || !strings.Contains(out, `"v\x1b[2J"`) {
+		t.Fatalf("untrusted values not quoted:\n%q", out)
+	}
+	// Every raw ESC left must start one of our own SGR sequences.
+	for _, sgr := range []string{ansiReset, ansiBold, ansiDim, ansiRed, ansiGreen, ansiYellow, ansiMagenta, ansiCyan} {
+		out = strings.ReplaceAll(out, sgr, "")
+	}
+	if strings.ContainsAny(out, "\x1b\x07") {
+		t.Fatalf("raw control characters outside known SGR sequences:\n%q", out)
 	}
 }

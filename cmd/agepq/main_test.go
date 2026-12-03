@@ -124,6 +124,7 @@ func TestRunUsageErrors(t *testing.T) {
 		{"scan", "--nope"},
 		{"scan", "a", "b"},
 		{"scan", "--detail", "verbose"},
+		{"scan", "--color", "rainbow"},
 		{"scan", "--max-size", "0"},
 		{"scan", filepath.Join(os.TempDir(), "agepq-missing-root-for-test")},
 	} {
@@ -182,5 +183,51 @@ func TestRunEscapesErrorsOnStderr(t *testing.T) {
 	run(context.Background(), []string{"scan", "--age-inspect", fakeAgeInspect(t), missing}, &stdout, &stderr, noEnv)
 	if strings.Contains(stderr.String(), "\x1b") || !strings.Contains(stderr.String(), `\x1b[2J`) {
 		t.Errorf("stderr not escaped: %q", stderr.String())
+	}
+}
+
+func TestUseColor(t *testing.T) {
+	var buf bytes.Buffer
+	for _, tt := range []struct {
+		mode string
+		want bool
+	}{
+		{"always", true},
+		{"never", false},
+		{"auto", false}, // a buffer is not a terminal
+	} {
+		got, err := useColor(tt.mode, &buf, noEnv)
+		if err != nil || got != tt.want {
+			t.Errorf("useColor(%q) = %v, %v; want %v", tt.mode, got, err, tt.want)
+		}
+	}
+}
+
+func TestRunColorAlways(t *testing.T) {
+	root := tree(t, map[string]string{"a.age": "OLD"})
+	var stdout, stderr bytes.Buffer
+	run(context.Background(), []string{"scan", "--color", "always", "--age-inspect", fakeAgeInspect(t), root}, &stdout, &stderr, noEnv)
+	if !strings.Contains(stdout.String(), "\x1b[") {
+		t.Errorf("--color always produced no colors:\n%q", stdout.String())
+	}
+	if strings.Contains(stdout.String(), "|___/") {
+		t.Errorf("banner printed to a non-terminal:\n%s", stdout.String())
+	}
+}
+
+func TestDisplayVersion(t *testing.T) {
+	for in, want := range map[string]string{
+		"v0.1.0":                                    "v0.1.0",
+		"v0.0.0-20261203113123-37065225c630":        "dev@3706522",
+		"v0.0.0-20261203113123-37065225c630+dirty":  "dev@3706522*",
+		"v0.1.1-0.20261203113123-37065225c630":      "dev@3706522",
+		"v0.2.0-rc.1.0.20261203113123-37065225c630": "dev@3706522",
+		"v0.1.0+dirty":                              "dev",
+		"(devel)":                                   "dev",
+		"":                                          "dev",
+	} {
+		if got := displayVersion(in); got != want {
+			t.Errorf("displayVersion(%q) = %q, want %q", in, got, want)
+		}
 	}
 }
