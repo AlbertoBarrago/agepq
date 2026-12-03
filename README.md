@@ -11,7 +11,7 @@ warning at all, so most affected users do not know they are affected.
 
 ## Status
 
-Early work, no release yet.
+First release: v0.1.0. See [CHANGELOG.md](CHANGELOG.md).
 
 - **[Migration guide](https://albz.it/agepq/)** ([source](docs/index.html)): moving sops, sops-nix and agenix setups to
   post-quantum age keys, including when re-encrypting is not enough and the
@@ -20,12 +20,44 @@ Early work, no release yet.
   files in a working tree, reporting which envelopes are post-quantum, legacy,
   mixed or not assessable. It never decrypts anything.
 
-## Usage
+## Install
 
-Requires Go and `age-inspect` from age >= 1.4 on `PATH` (or `--age-inspect`).
+Prebuilt binaries for macOS and Linux (amd64, arm64) are attached to each
+[release](https://github.com/AlbertoBarrago/agepq/releases), with a
+`checksums.txt`:
 
 ```sh
-go install github.com/AlbertoBarrago/agepq/cmd/agepq@latest
+VERSION=v0.1.0
+OS=darwin      # or linux
+ARCH=arm64     # or amd64
+NAME="agepq_${VERSION}_${OS}_${ARCH}"
+BASE="https://github.com/AlbertoBarrago/agepq/releases/download/${VERSION}"
+curl -fsSLO "${BASE}/${NAME}.tar.gz"
+curl -fsSLO "${BASE}/checksums.txt"
+grep " ${NAME}.tar.gz\$" checksums.txt | shasum -a 256 -c -
+tar -xzf "${NAME}.tar.gz"
+mkdir -p ~/.local/bin && install -m 755 "${NAME}/agepq" ~/.local/bin/agepq
+```
+
+The macOS binaries are not signed: downloaded with `curl` they run as is, but
+a copy downloaded through a browser is blocked by Gatekeeper.
+
+With Go 1.24 or later you can build it instead:
+
+```sh
+go install github.com/AlbertoBarrago/agepq/cmd/agepq@v0.1.0
+```
+
+agepq reads age headers through `age-inspect` from age v1.4.0 or later, found
+on `PATH` or given with `--age-inspect`. Package managers may still ship an
+older age (Homebrew has 1.3.2): take `age-inspect` from the
+[age v1.4.0 release](https://github.com/FiloSottile/age/releases/tag/v1.4.0)
+archives, or build it with
+`go install filippo.io/age/cmd/age-inspect@v1.4.0`.
+
+## Usage
+
+```sh
 agepq scan [--json] [--detail auto|counts|files] [--color auto|always|never] [PATH]
 ```
 
