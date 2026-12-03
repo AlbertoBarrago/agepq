@@ -41,7 +41,7 @@ Smoke flows (always):
 6. Untrusted names: copy `secrets/legacy.age` into `$W/hostile` under a name containing `\033[31m`, scan with `--age-inspect "$AI"` piped through `cat -v`. Expected: the name printed quoted (`"evil\x1b[31m..."`), no raw escape bytes.
 7. CI output: `CI=true "$W/agepq" scan --json --age-inspect "$AI" cmd/agepq/testdata/real`. Expected: exit 1, `counts` only, no `files` and no paths.
 
-Flows for the changed area: the design constraints and status semantics in `CLAUDE.md` and `docs/research.md`. Pick the flows that cover the diff (new formats, statuses, flags) and check their expected results.
+Flows for the changed area: the design constraints and status semantics in `CLAUDE.md`. Pick the flows that cover the diff (new formats, statuses, flags) and check their expected results.
 
 Out of scope: regenerating `cmd/agepq/testdata/real` (it needs sops and throwaway keys: a deliberate, separate change), pushing, publishing releases.
 
