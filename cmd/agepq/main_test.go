@@ -88,6 +88,41 @@ func TestRunWithoutAgeInspect(t *testing.T) {
 	}
 }
 
+func TestRunWithoutAgeInspectAndNoEnvelopes(t *testing.T) {
+	// Nothing to inspect, but nothing could have been inspected either: the
+	// scan must not call the tree quantum-safe.
+	root := tree(t, map[string]string{"values.yaml": "a: 1\n"})
+	missing := filepath.Join(t.TempDir(), "age-inspect")
+
+	var stdout, stderr bytes.Buffer
+	got := run(context.Background(), []string{"scan", "--age-inspect", missing, root}, &stdout, &stderr, noEnv)
+	if got != 2 {
+		t.Fatalf("exit = %d, want 2\n%s", got, stdout.String())
+	}
+	if !strings.Contains(stdout.String(), "Scan incomplete: age-inspect not found") {
+		t.Errorf("stdout does not explain why the scan is incomplete:\n%s", stdout.String())
+	}
+	if strings.Contains(stdout.String(), "quantum-safe") {
+		t.Errorf("stdout claims the tree is quantum-safe:\n%s", stdout.String())
+	}
+
+	stdout.Reset()
+	got = run(context.Background(), []string{"scan", "--json", "--age-inspect", missing, root}, &stdout, &stderr, noEnv)
+	if got != 2 {
+		t.Fatalf("--json exit = %d, want 2", got)
+	}
+	var doc struct {
+		Complete bool   `json:"complete"`
+		Error    string `json:"error"`
+	}
+	if err := json.Unmarshal(stdout.Bytes(), &doc); err != nil {
+		t.Fatalf("invalid JSON: %v\n%s", err, stdout.String())
+	}
+	if doc.Complete || !strings.Contains(doc.Error, "age-inspect not found") {
+		t.Errorf("JSON = %+v, want complete=false and the age-inspect error", doc)
+	}
+}
+
 func TestRunCountsOnlyInCI(t *testing.T) {
 	inspect := fakeAgeInspect(t)
 	root := tree(t, map[string]string{"infra/prod.age": "OLD"})

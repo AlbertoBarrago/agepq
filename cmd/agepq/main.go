@@ -3,6 +3,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -106,21 +107,22 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, getenv fu
 	}
 
 	var insp envelope.Inspector
-	tool, err := trustedTool(ctx, *inspectPath, root, *timeout)
-	if err != nil {
+	tool, inspErr := trustedTool(ctx, *inspectPath, root, *timeout)
+	if inspErr != nil {
 		// Keep scanning: every age envelope will be reported as
 		// indeterminate with this reason, and the exit code will say so.
-		fmt.Fprintf(stderr, "agepq: warning: %s\n", report.Escape(err.Error()))
-		insp = unavailable{err}
+		fmt.Fprintf(stderr, "agepq: warning: %s\n", report.Escape(inspErr.Error()))
+		insp = unavailable{inspErr}
 	} else {
 		insp = tool
 	}
 
-	results, err := scan.Run(ctx, root, insp, scan.Options{MaxSize: *maxSize})
-	if err != nil && results == nil {
-		fmt.Fprintf(stderr, "agepq: %s\n", report.Escape(err.Error()))
+	results, walkErr := scan.Run(ctx, root, insp, scan.Options{MaxSize: *maxSize})
+	if walkErr != nil && results == nil {
+		fmt.Fprintf(stderr, "agepq: %s\n", report.Escape(walkErr.Error()))
 		return report.ExitIncomplete
 	}
+	scanErr := scanProblems(walkErr, inspErr)
 
 	opts := report.Options{
 		CountsOnly: countsOnly,
@@ -132,11 +134,26 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, getenv fu
 	if *jsonOut {
 		write = report.WriteJSON
 	}
-	if werr := write(stdout, results, err, opts); werr != nil {
+	if werr := write(stdout, results, scanErr, opts); werr != nil {
 		fmt.Fprintf(stderr, "agepq: %s\n", report.Escape(werr.Error()))
 		return report.ExitIncomplete
 	}
-	return report.Summarize(results).ExitCode(err)
+	return report.Summarize(results).ExitCode(scanErr)
+}
+
+// scanProblems collects what kept the scan from covering everything, beyond
+// the per-file statuses. An unusable age-inspect counts even when no envelope
+// was found: the scan could not have checked one, so it must not report the
+// tree as quantum-safe.
+func scanProblems(walkErr, inspErr error) error {
+	var errs []error
+	if walkErr != nil {
+		errs = append(errs, fmt.Errorf("stopped early: %w", walkErr))
+	}
+	if inspErr != nil {
+		errs = append(errs, inspErr)
+	}
+	return errors.Join(errs...)
 }
 
 // trustedTool locates and checks age-inspect. When it comes from PATH rather
