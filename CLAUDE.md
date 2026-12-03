@@ -6,20 +6,18 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 agepq finds what in a repository is still encrypted with pre-quantum (legacy) age keys and helps migrate it. Context: age v1.4.0 warns on legacy keys and future versions will refuse to encrypt to them; tools that embed age as a library (sops, sops-nix, chezmoi) print no warning.
 
-Read `docs/research.md` before any design or implementation work: it records the ecosystem facts (with sources) and the scope decisions from the plan review, and those decisions are binding unless explicitly revisited.
-
 ## Planned scope
 
 Two parallel tracks:
 
-- **A. Migration guide** (`docs/`) for sops, sops-nix and agenix: per-host post-quantum identities instead of SSH host keys, `sops rotate` instead of `sops updatekeys` alone, when to rotate the underlying secrets, verification with `age-inspect` and `AGE_PQC_REQUIRED=YES`.
+- **A. Migration guide** (`docs/guide/index.html`, served by GitHub Pages) for sops, sops-nix and agenix: per-host post-quantum identities instead of SSH host keys, `sops rotate` instead of `sops updatekeys` alone, when to rotate the underlying secrets, verification with `age-inspect` and `AGE_PQC_REQUIRED=YES`.
 - **B. `agepq scan`** (Go, read-only): `.age` files in the working tree plus sops YAML files whose only key backend is age. Files with key groups or mixed backends are reported as `unassessed`. Human-readable and `--json` output.
 
 Explicitly deferred: git history scanning, `doctor`, sops formats other than YAML, `secrets.nix` parsing, pre-commit hook, GitHub Action, Homebrew tap, `migrate`. Do not pull these in without discussing scope first.
 
 ## Design constraints for `agepq scan`
 
-These come from `docs/research.md` ("Findings from the plan review") and shape the architecture:
+These come from the plan review and shape the architecture; they are binding unless explicitly revisited:
 
 - **Never decrypt.** The scanner only reads envelopes/metadata.
 - **Two independent axes, no single verdict.** Envelope status (`post-quantum`, `legacy`, `mixed`, `indeterminate`) and exposure (`unknown` by default, `confirmed` only when the user declares it). A scan cannot prove where else a ciphertext went.

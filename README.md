@@ -63,11 +63,6 @@ incomplete or error. When the `CI` environment variable is set, output shows
 counts only, since file paths reveal where secrets live; `--detail files`
 overrides it.
 
-## Background
-
-See [docs/research.md](docs/research.md) for the state of the ecosystem and the
-design decisions behind the scope.
-
 ## License
 
 BSD 3-Clause, see [LICENSE](LICENSE).
