@@ -1,5 +1,8 @@
 # agepq
 
+[![CI](https://github.com/AlbertoBarrago/agepq/actions/workflows/ci.yml/badge.svg)](https://github.com/AlbertoBarrago/agepq/actions/workflows/ci.yml)
+[![macOS: tested locally](https://img.shields.io/badge/macOS-tested%20locally-0f766e)](.claude/skills/verify/SKILL.md)
+
 Find what in your repositories is still encrypted with pre-quantum age keys, and
 migrate it.
 
