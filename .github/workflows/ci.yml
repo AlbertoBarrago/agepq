@@ -4,6 +4,9 @@ on:
   push:
     branches: [main]
   pull_request:
+  schedule:
+    - cron: "17 6 * * 1" # weekly, so a macOS-only break surfaces without a push
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -19,8 +22,10 @@ jobs:
       fail-fast: false
       matrix:
         # Linux and macOS: the scanner opens files with O_NOFOLLOW|O_NONBLOCK
-        # and has unix-only FIFO tests.
-        os: [ubuntu-latest, macos-latest]
+        # and has unix-only FIFO tests. Pull requests run Linux only: hosted
+        # macOS runners can sit in the queue past the timeout, which would block
+        # every merge. macOS runs on main, weekly and on demand.
+        os: ${{ github.event_name == 'pull_request' && fromJSON('["ubuntu-latest"]') || fromJSON('["ubuntu-latest", "macos-latest"]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     steps:
@@ -51,6 +56,10 @@ jobs:
       - name: go vet (windows)
         if: runner.os == 'Linux'
         run: GOOS=windows go vet ./...
+
+      - name: go vet (darwin)
+        if: runner.os == 'Linux'
+        run: GOOS=darwin go vet ./... && GOOS=darwin go vet -tags integration ./...
 
       - name: unit tests
         run: go test -race ./...
